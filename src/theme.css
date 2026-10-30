@@ -1,0 +1,4 @@
+:root{color-scheme:light;--bg:#f8f9fb;--surface:#fff;--text:#29352f;--muted:#7b8580;--faint:#a0a8a3;--accent:#3e7159;--accent-hover:#315e48;--accent-soft:#edf3ee;--border:#ebeeec;--border-strong:#dce3de;--hover:#f1f4f2;--hero:#f0f3e9;--hero-border:#e1e7d9;--orbit:#dfe6d5;--scroll:#c7cfca;--canvas-bg:#e9edeb;--pdf-icon-bg:#faf0ed;--drop-bg:#f0f5efeb}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#161c19;--surface:#1d2520;--text:#d9e3db;--muted:#8e9f93;--faint:#687e6f;--accent:#84b99a;--accent-hover:#669a7c;--accent-soft:#283a2e;--border:#2b372f;--border-strong:#3a4a3f;--hover:#28362d;--hero:#263429;--hero-border:#354734;--orbit:#394e37;--scroll:#45594b;--canvas-bg:#101713;--pdf-icon-bg:#382c27;--drop-bg:#192b21e8}
+:root[data-theme="dark"] .primary-button{background:#477d5b;color:#f4fff5}
+:root[data-theme="dark"] .hero-art{filter:brightness(.85)}

@@ -1,0 +1,51 @@
+import type { PDFDocumentProxy } from './pdf';
+
+const cache = new WeakMap<PDFDocumentProxy, Map<number, string>>();
+
+interface Item { str: string; transform: number[]; hasEOL?: boolean; height?: number }
+
+// Rebuild readable paragraphs from positioned text items: new line on y change, new paragraph on a large vertical gap.
+export async function pageText(pdf: PDFDocumentProxy, page: number): Promise<string> {
+  let pages = cache.get(pdf);
+  if (!pages) { pages = new Map(); cache.set(pdf, pages); }
+  const hit = pages.get(page);
+  if (hit !== undefined) return hit;
+  const proxy = await pdf.getPage(page);
+  const content = await proxy.getTextContent();
+  const paragraphs: string[] = [];
+  let line = '', lastY: number | null = null, lastHeight = 10, paragraph = '';
+  const flushLine = () => {
+    const value = line.replace(/\s+/g, ' ').trim();
+    if (value) paragraph += (paragraph && !/[-\u00AD]$/.test(paragraph) && !/[\u3000-\u9fff]$/.test(paragraph) ? ' ' : '') + value;
+    line = '';
+  };
+  const flushParagraph = () => { flushLine(); if (paragraph.trim()) paragraphs.push(paragraph.trim()); paragraph = ''; };
+  for (const raw of content.items) {
+    if (!('str' in raw)) continue;
+    const item = raw as unknown as Item;
+    const y = item.transform[5];
+    const height = Math.abs(item.height || item.transform[3] || lastHeight) || lastHeight;
+    if (lastY !== null && Math.abs(y - lastY) > height * .5 && item.str.trim()) {
+      const gap = Math.abs(y - lastY);
+      flushLine();
+      if (gap > Math.max(height, lastHeight) * 1.9) flushParagraph();
+    }
+    if (item.str.trim()) { lastY = y; lastHeight = height; }
+    line += item.str;
+    if (item.hasEOL) flushLine();
+  }
+  flushParagraph();
+  const text = paragraphs.join('\n\n');
+  pages.set(page, text);
+  return text;
+}
+
+export async function allPagesText(pdf: PDFDocumentProxy, onProgress?: (done: number) => void, signal?: AbortSignal): Promise<string[]> {
+  const result: string[] = [];
+  for (let page = 1; page <= pdf.numPages; page++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    result.push(await pageText(pdf, page));
+    onProgress?.(page);
+  }
+  return result;
+}
