@@ -17,7 +17,9 @@ export function readRecents(): RecentFile[] {
   const entries = readStorage<unknown>('deeppage.recents', []);
   if (!Array.isArray(entries)) return [];
   return entries.filter((r): r is RecentFile => r && typeof r.id === 'string'
-    && typeof r.name === 'string' && Number.isFinite(r.page) && Number.isFinite(r.pages)
+    && typeof r.name === 'string' && Number.isInteger(r.page) && Number.isInteger(r.pages)
+    && r.page >= 1 && r.pages >= r.page && Number.isFinite(r.size) && r.size >= 0
+    && Number.isFinite(r.opened) && !Number.isNaN(new Date(r.opened).getTime())
     && (r.path === undefined || typeof r.path === 'string')).slice(0, 20);
 }
 

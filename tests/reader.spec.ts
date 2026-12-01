@@ -1,6 +1,17 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('deeppage.settings')) localStorage.setItem('deeppage.settings', JSON.stringify({ language: 'zh-CN', engine: 'machine' }));
+  });
+});
+
+async function darkMode(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByLabel('外观', { exact: true }).selectOption('dark');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+}
 
 test('real PDF: render, search, outline, navigation, zoom and rotation', async ({ page }) => {
   const errors: string[] = [];
@@ -25,7 +36,9 @@ test('real PDF: render, search, outline, navigation, zoom and rotation', async (
   await page.locator('.search-result').first().click();
   await expect(sheet.locator('.search-hit').first()).toBeVisible();
   await page.getByRole('combobox', { name: '缩放比例' }).selectOption('1.25');
-  await expect(page.locator('.statusbar')).toContainText('125%');
+  await expect(page.getByRole('combobox', { name: '缩放比例' })).toHaveValue('1.25');
+  await expect(sheet.locator('.search-hit').first()).toBeVisible();
+  await expect(page.locator('.statusbar')).toHaveCount(0);
   await page.getByRole('button', { name: '旋转页面', exact: true }).click();
   await expect.poll(() => sheet.evaluate(node => node.clientWidth > node.clientHeight)).toBe(true);
   await expect(sheet.locator('.page-placeholder')).toHaveCount(0);
@@ -47,7 +60,7 @@ test('local upload, tabs, theme and reading progress survive reopen', async ({ p
   await page.keyboard.press('Control+w');
   await page.getByRole('tab', { name: '首页', exact: true }).click();
   await expect(page.locator('.recent-row').filter({ hasText: 'guide.pdf' })).toContainText('第 3 / 4 页');
-  await page.getByRole('button', { name: '切换深色模式' }).click();
+  await darkMode(page);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByLabel('选择 PDF 文件').setInputFiles(path.resolve('public/guide.pdf'));
@@ -81,7 +94,7 @@ test('page bounds, search empty state, and native-sized screenshots', async ({ p
   await page.getByRole('button', { name: '清空搜索' }).click();
   await page.getByRole('button', { name: '缩略图', exact: true }).click();
   await page.screenshot({ path: 'artifacts/reader.png' });
-  await page.getByRole('button', { name: '切换深色模式' }).click();
+  await darkMode(page);
   await page.screenshot({ path: 'artifacts/reader-dark.png' });
 });
 

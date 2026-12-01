@@ -1,6 +1,50 @@
 import type { PDFDocumentProxy } from './pdf';
 
 const cache = new WeakMap<PDFDocumentProxy, Map<number, string>>();
+export interface Paragraph {
+  text: string; left: number; top: number; width: number; height: number; font: number;
+}
+const layouts = new WeakMap<PDFDocumentProxy, Map<number, Promise<{ width: number; height: number; paragraphs: Paragraph[] }>>>();
+
+export function pageParagraphs(pdf: PDFDocumentProxy, page: number) {
+  let pages = layouts.get(pdf);
+  if (!pages) { pages = new Map(); layouts.set(pdf, pages); }
+  let result = pages.get(page);
+  if (!result) {
+    result = (async () => {
+      const proxy = await pdf.getPage(page);
+      const viewport = proxy.getViewport({ scale: 1, rotation: 0 });
+      const content = await proxy.getTextContent();
+      const paragraphs: Paragraph[] = [];
+      let block: Paragraph | undefined;
+      let lastY = 0, lastRight = 0;
+      for (const item of content.items) {
+        if (!('str' in item) || !item.str.trim()) continue;
+        const font = Math.abs(item.height) || Math.hypot(item.transform[2], item.transform[3]) || 10;
+        const left = item.transform[4], top = viewport.height - item.transform[5] - font * .85;
+        const width = Math.max(item.width, font * .3), height = font * 1.1;
+        const gap = Math.abs(top - lastY);
+        const sameLine = gap < font * .5;
+        if (!block || gap > Math.max(font, block.font) * 1.9 || (!sameLine && left > block.left + block.width + font) ||
+          (sameLine && left - lastRight > font * 1.5) || Math.abs(font - block.font) > block.font * .25) {
+          block = { text: item.str, left, top, width, height, font };
+          paragraphs.push(block);
+        } else {
+          block.text += ' ' + item.str;
+          const right = Math.max(block.left + block.width, left + width);
+          const bottom = Math.max(block.top + block.height, top + height);
+          block.left = Math.min(block.left, left); block.top = Math.min(block.top, top);
+          block.width = right - block.left; block.height = bottom - block.top;
+        }
+        lastY = top; lastRight = left + width;
+      }
+      return { width: viewport.width, height: viewport.height, paragraphs };
+    })();
+    pages.set(page, result);
+    void result.catch(() => pages.delete(page));
+  }
+  return result;
+}
 
 interface Item { str: string; transform: number[]; hasEOL?: boolean; height?: number }
 

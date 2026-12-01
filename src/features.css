@@ -29,12 +29,37 @@
 .estimate small{color:var(--muted);font-size:11px;line-height:1.5}
 .spin{animation:spin 1s linear infinite;vertical-align:-2px}@keyframes spin{to{transform:rotate(360deg)}}
 
-.translate-pane{flex:1;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--border-strong);background:var(--surface)}
-.pane-header{display:flex;align-items:center;gap:8px;height:38px;padding:0 8px 0 14px;border-bottom:1px solid var(--border);font-size:12px;flex-shrink:0}
+.translate-pane{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;border-left:1px solid var(--border-strong);background:var(--canvas-bg)}
+.pane-header{position:absolute;z-index:5;right:12px;top:5px;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);height:30px;padding:0 5px 0 10px;border:1px solid var(--border);border-radius:16px;background:var(--surface);box-shadow:0 2px 8px #0002;font-size:11px}
 .pane-engine{padding:1px 7px;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:10px}
 .pane-progress{color:var(--muted);font-size:11px;margin-left:auto}.pane-actions{display:flex}
-.pane-alert{padding:7px 14px;background:#c0504a1a;color:#c0504a;font-size:11px}
-.pane-scroll{flex:1;overflow:auto;position:relative;padding:28px 36px 60px;overscroll-behavior:contain}
+.pane-alert{position:absolute;z-index:6;top:40px;right:12px;max-width:90%;padding:7px 14px;background:var(--surface);border:1px solid #c0504a;color:#c0504a;font-size:11px}
+.pane-scroll{flex:1;min-height:0;overflow:auto;position:relative;overscroll-behavior:contain;scrollbar-gutter:stable}
+.translation-scale{position:absolute;left:0;top:0;transform-origin:top left;z-index:3}
+.tbox{position:absolute;overflow:hidden;padding:0;background:#fff;color:#161616;font-family:"Microsoft YaHei",sans-serif;word-break:break-word;user-select:text;cursor:text}
+.tbox:focus,.tbox:hover{outline:1px solid #cfa322}
+.tsheet-badge{position:absolute;top:40px;left:50%;transform:translateX(-50%);z-index:4;padding:4px 10px;border-radius:10px;background:#000b;color:#fff;font-size:11px;white-space:nowrap}
+.app-header{height:36px;min-height:36px;padding:0 8px;gap:4px}
+.document-tabs{gap:4px}
+.home-tab,.app-header .icon-button{width:28px;height:28px}
+.document-tab{height:28px}
+.document-tab>button:first-child{padding:4px 6px 4px 9px;font-size:11px}
+.tab-close{height:23px}
+.reader-toolbar{height:36px;min-height:36px;padding:0 8px;gap:6px}
+.reader-toolbar .icon-button{width:27px;height:27px}
+.toolbar-group{gap:3px}
+.toolbar-divider{margin:0 4px;height:16px}
+.zoom-select select{height:25px}
+.page-control input{height:24px}
+.reader-scroll,.pane-scroll{overflow-anchor:none;scrollbar-gutter:stable}
+.home-content{padding-top:24px}
+.hero-card{min-height:220px;padding:24px}
+.hero-art{top:-30px;transform:scale(.8);transform-origin:top right}
+.outline-row{display:flex;align-items:center}
+.outline-toggle{flex-shrink:0;width:24px;height:28px;padding:3px}
+.outline-row .outline-item{padding-left:10px!important;flex:1;min-width:0}
+.document-end{height:64px;box-sizing:border-box}
+@media(max-width:1000px){.reader-toolbar .toolbar-divider{display:none}.pane-header strong,.pane-engine{display:none}.tool-panel{width:280px}.home-content{padding-left:25px;padding-right:25px}}
 .tpage{margin:0 auto 24px;max-width:720px;padding-bottom:20px;border-bottom:1px dashed var(--border-strong);min-height:120px}
 .tpage p{margin:0 0 .9em;font-size:14px;line-height:1.8;user-select:text}
 .tpage-label{display:block;margin-bottom:10px;padding:2px 8px;border-radius:9px;background:var(--hover);color:var(--muted);font-size:10px}

@@ -1,11 +1,14 @@
+import { t, setLanguage, useLanguage } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowRight, BookOpen, Check, ChevronRight, Clock3, FilePlus2, FileText, FolderOpen, HardDrive, Home, Keyboard, LoaderCircle, LockKeyhole, Moon, MoreHorizontal, Plus, Search, ShieldCheck, Sun, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, BookOpen, Check, ChevronRight, Clock3, FilePlus2, FileText, FolderOpen, Home, Keyboard, LoaderCircle, LockKeyhole, MoreHorizontal, Plus, Search, Settings as SettingsIcon, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import { loadPdf } from './pdf';
 import Reader, { type OpenDocument } from './Reader';
 import { fileSize, readRecents, readStorage, writeStorage, type RecentFile } from './storage';
+import { loadSettings, type Settings } from './settings';
+import { SettingsDialog } from './SettingsDialog';
 import 'pdfjs-dist/web/pdf_viewer.css';
 
 type Source = { path?: string; file?: File; demo?: boolean };
@@ -15,6 +18,7 @@ function Brand({ small = false }: { small?: boolean }) {
 }
 
 export default function App() {
+  useLanguage();
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [recents, setRecents] = useState(readRecents);
@@ -23,6 +27,8 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [help, setHelp] = useState(false);
+  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [showSettings, setShowSettings] = useState(false);
   const [recentQuery, setRecentQuery] = useState('');
   const [passwordPrompt, setPasswordPrompt] = useState<{ reason: number; submit: (value: string) => void } | null>(null);
   const [password, setPassword] = useState('');
@@ -33,29 +39,32 @@ export default function App() {
   const loadTask = useRef<ReturnType<typeof loadPdf> | null>(null);
   const activeDocument = documents.find(doc => doc.id === active);
   const native = isTauri();
+  useEffect(() => { setLanguage(settings.language); document.documentElement.lang = settings.language; }, [settings.language]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; writeStorage('deeppage.theme', theme); }, [theme]);
   useEffect(() => { writeStorage('deeppage.recents', recents); }, [recents]);
   useEffect(() => {
-    if (native) void getCurrentWindow().setTitle(activeDocument ? `${activeDocument.name} — DeepPage` : 'DeepPage · PDF 阅读器').catch(() => {});
-  }, [activeDocument?.name, native]);
+    const title = activeDocument ? `${activeDocument.name} — DeepPage` : t("DeepPage · PDF 阅读器");
+    document.title = title;
+    if (native) void getCurrentWindow().setTitle(title).catch(() => {});
+  }, [activeDocument?.name, native, settings.language]);
 
   const openDocument = useCallback(async (source: Source) => {
     if (busy.current) return;
-    const name = source.demo ? 'DeepPage — 阅读指南.pdf' : source.file?.name || source.path?.split(/[\\/]/).pop() || '未命名.pdf';
+    const name = source.demo ? t("DeepPage — 阅读指南.pdf") : source.file?.name || source.path?.split(/[\\/]/).pop() || t("未命名.pdf");
     const id = source.demo ? 'deeppage-guide' : source.path || `browser:${name}:${source.file?.size}:${source.file?.lastModified}`;
     const existing = documentsRef.current.find(doc => doc.id === id);
     if (existing) { setActive(id); return; }
-    if (documentsRef.current.length >= 8) { setError('最多同时打开 8 份文档，请先关闭一个标签页。'); return; }
-    if (!name.toLowerCase().endsWith('.pdf')) { setError('请选择 PDF 格式的文件。'); return; }
-    if (source.file && source.file.size > 512 * 1024 * 1024) { setError('当前版本支持最大 512 MB 的 PDF 文件。'); return; }
+    if (documentsRef.current.length >= 8) { setError(t("最多同时打开 8 份文档，请先关闭一个标签页。")); return; }
+    if (!name.toLowerCase().endsWith('.pdf')) { setError(t("请选择 PDF 格式的文件。")); return; }
+    if (source.file && source.file.size > 512 * 1024 * 1024) { setError(t("当前版本支持最大 512 MB 的 PDF 文件。")); return; }
     busy.current = true; setLoading(name); setError('');
     let task: ReturnType<typeof loadPdf> | undefined;
     try {
       let data: Uint8Array;
       if (source.demo) {
         const response = await fetch('/guide.pdf');
-        if (!response.ok) throw new Error('无法加载内置阅读指南');
+        if (!response.ok) throw new Error(t("无法加载内置阅读指南"));
         data = new Uint8Array(await response.arrayBuffer());
       } else if (source.file) data = new Uint8Array(await source.file.arrayBuffer());
       else data = new Uint8Array(await invoke<ArrayBuffer>('read_pdf', { path: source.path }));
@@ -65,12 +74,12 @@ export default function App() {
       const pdf = await task.promise;
       const recent = recentsRef.current.find(item => item.id === id);
       const page = Math.min(Math.max(1, recent?.page || 1), pdf.numPages);
-      const doc: OpenDocument = { id, name, path: source.path, size, pdf, page, zoom: 'page', rotation: 0, demo: source.demo };
+      const doc: OpenDocument = { id, name, path: source.path, size, pdf, page, zoom: 'width', rotation: 0, demo: source.demo };
       setDocuments(previous => [...previous, doc]); setActive(id);
       setRecents(previous => [{ id, name, path: source.path, size, page, pages: pdf.numPages, opened: Date.now(), demo: source.demo }, ...previous.filter(item => item.id !== id)].slice(0, 20));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (!message.includes('Worker was destroyed') && !message.includes('Loading aborted')) setError(`无法打开文档：${message.includes('Invalid PDF') ? '文件已损坏或不是有效的 PDF' : message}`);
+      if (!message.includes('Worker was destroyed') && !message.includes('Loading aborted')) setError(`${t('无法打开文档：')}${message.includes('Invalid PDF') ? t("文件已损坏或不是有效的 PDF") : t(message)}`);
       await task?.destroy().catch(() => {});
     } finally { busy.current = false; setLoading(''); setPasswordPrompt(null); loadTask.current = null; }
   }, []);
@@ -79,10 +88,10 @@ export default function App() {
     if (busy.current) return;
     if (!isTauri()) { input.current?.click(); return; }
     try {
-      const path = await invoke<string | null>('choose_pdf');
+      const path = await invoke<string | null>('choose_pdf', { language: settings.language });
       if (path) await openDocument({ path });
-    } catch (err) { setError(`无法打开文件选择器：${String(err)}`); }
-  }, [openDocument]);
+    } catch (err) { setError(`${t('无法打开文件选择器：')}${String(err)}`); }
+  }, [openDocument, settings.language]);
 
   useEffect(() => {
     if (!native) return;
@@ -101,7 +110,7 @@ export default function App() {
       cleanups.push(unlistenOpen, unlistenDrag);
       const files = await invoke<string[]>('startup_files');
       if (!disposed) for (const path of files) await openDocument({ path });
-    })().catch(err => { if (!disposed) setError(`系统集成初始化失败：${String(err)}`); });
+    })().catch(err => { if (!disposed) setError(`${t('系统集成初始化失败：')}${String(err)}`); });
     return () => { disposed = true; cleanups.forEach(cleanup => cleanup()); };
   }, [native, openDocument]);
 
@@ -122,9 +131,10 @@ export default function App() {
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]') && event.key !== 'Escape') return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') { event.preventDefault(); void chooseFile(); }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'w' && active) { event.preventDefault(); closeDocument(active); }
-      if (event.key === 'Escape') { setHelp(false); setError(''); }
+      if (event.key === 'Escape') { setHelp(false); setShowSettings(false); setError(''); }
       if (event.key === 'F1') { event.preventDefault(); setHelp(true); }
     };
     document.addEventListener('keydown', handler);
@@ -135,63 +145,72 @@ export default function App() {
     if (recent.demo) await openDocument({ demo: true });
     else if (recent.path && native) await openDocument({ path: recent.path });
     else if (documentsRef.current.some(doc => doc.id === recent.id)) setActive(recent.id);
-    else { setError('浏览器预览需要重新选择文件。Windows 安装版可直接打开最近文档。'); }
+    else { setError(t("浏览器预览需要重新选择文件。Windows 安装版可直接打开最近文档。")); }
   }
 
   return <div className="app" onDragOver={event => { event.preventDefault(); if (!native) setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => {
     event.preventDefault(); setDragging(false);
     if (!native) { const files = [...event.dataTransfer.files]; void (async () => { for (const file of files) await openDocument({ file }); })(); }
   }}>
-    <input className="visually-hidden" ref={input} type="file" accept="application/pdf,.pdf" multiple aria-label="选择 PDF 文件" onChange={event => {
+    <input className="visually-hidden" ref={input} type="file" accept="application/pdf,.pdf" multiple aria-label={t("选择 PDF 文件")} onChange={event => {
       const files = [...(event.target.files || [])]; event.target.value = '';
       void (async () => { for (const file of files) await openDocument({ file }); })();
     }} />
     <header className="app-header">
-      <button className="brand-button" onClick={() => setActive(null)} title="返回首页"><Brand small /></button>
-      <div className="document-tabs" role="tablist" aria-label="已打开文档">
-        <button className={`home-tab ${active === null ? 'active' : ''}`} role="tab" aria-selected={active === null} aria-label="首页" title="首页" onClick={() => setActive(null)}><Home size={16} /></button>
+      <button className={`home-tab ${active === null ? 'active' : ''}`} role="tab" aria-selected={active === null} aria-label={t("首页")} title={t("首页")} onClick={() => setActive(null)}><Home size={16} /></button>
+      <button className="icon-button" aria-label={t("设置")} title={t("设置")} onClick={() => setShowSettings(true)}><SettingsIcon size={16} /></button>
+      <div className="document-tabs" role="tablist" aria-label={t("已打开文档")}>
         {documents.map(doc => <div className={`document-tab ${active === doc.id ? 'active' : ''}`} key={doc.id}>
           <button role="tab" aria-selected={active === doc.id} title={doc.name} onClick={() => setActive(doc.id)}><FileText size={14} /><span>{doc.name}</span></button>
-          <button className="tab-close" title="关闭文档 (Ctrl W)" aria-label={`关闭 ${doc.name}`} onClick={() => closeDocument(doc.id)}><X size={13} /></button>
+          <button className="tab-close" title={t("关闭文档 (Ctrl W)")} aria-label={`${t('关闭')} ${doc.name}`} onClick={() => closeDocument(doc.id)}><X size={13} /></button>
         </div>)}
-        <button className="icon-button add-tab" aria-label="打开 PDF" title="打开 PDF (Ctrl O)" onClick={() => void chooseFile()}><Plus size={17} /></button>
+        <button className="icon-button add-tab" aria-label={t("打开 PDF")} title={t("打开 PDF (Ctrl O)")} onClick={() => void chooseFile()}><Plus size={17} /></button>
       </div>
-      <div className="header-actions"><button className="icon-button" aria-label={theme === 'light' ? '切换深色模式' : '切换浅色模式'} title={theme === 'light' ? '深色模式' : '浅色模式'} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}</button><button className="icon-button" aria-label="帮助与快捷键" title="帮助与快捷键 (F1)" onClick={() => setHelp(true)}><Keyboard size={18} /></button></div>
     </header>
 
-    {activeDocument ? <Reader key={activeDocument.id} doc={activeDocument} onUpdate={updateDocument} onOpen={() => void chooseFile()} /> : <div className="home-layout">
+    {activeDocument ? <Reader key={activeDocument.id} doc={activeDocument} settings={settings} onSettings={() => setShowSettings(true)} onUpdate={updateDocument} onOpen={() => void chooseFile()} /> : <div className="home-layout">
       <aside className="home-sidebar">
-        <div className="workspace-label">我的工作空间</div>
-        <button className="nav-item active"><Home size={17} />阅读首页<span className="nav-indicator" /></button>
-        <button className="nav-item" onClick={() => document.getElementById('recent-files')?.scrollIntoView({ behavior: 'smooth' })}><Clock3 size={17} />最近阅读<span className="nav-count">{recents.length}</span></button>
-        <button className="nav-item" onClick={() => void chooseFile()}><FolderOpen size={17} />打开本地文件</button>
+        <div className="workspace-label">{t("我的工作空间")}</div>
+        <button className="nav-item active"><Home size={17} />{t("阅读首页")}<span className="nav-indicator" /></button>
+        <button className="nav-item" onClick={() => document.getElementById('recent-files')?.scrollIntoView({ behavior: 'smooth' })}><Clock3 size={17} />{t("最近阅读")}<span className="nav-count">{recents.length}</span></button>
+        <button className="nav-item" onClick={() => void chooseFile()}><FolderOpen size={17} />{t("打开本地文件")}</button>
         <div className="sidebar-rule" />
-        <div className="workspace-label">开始探索</div>
-        <button className="nav-item" onClick={() => void openDocument({ demo: true })}><BookOpen size={17} />阅读指南<ChevronRight size={13} className="nav-end" /></button>
-        <button className="nav-item" onClick={() => setHelp(true)}><Keyboard size={17} />快捷键</button>
-        <div className="sidebar-bottom"><div className="local-badge"><span className="local-icon"><ShieldCheck size={19} /></span><div><strong>你的文档，只在本机</strong><small>无需登录 · 离线阅读</small></div></div><div className="version-line"><span>DeepPage</span><span>v0.1.0</span></div></div>
+        <div className="workspace-label">{t("开始探索")}</div>
+        <button className="nav-item" onClick={() => void openDocument({ demo: true })}><BookOpen size={17} />{t("阅读指南")}<ChevronRight size={13} className="nav-end" /></button>
+        <button className="nav-item" onClick={() => setHelp(true)}><Keyboard size={17} />{t("快捷键")}</button>
+        <div className="sidebar-bottom"><div className="local-badge"><span className="local-icon"><ShieldCheck size={19} /></span><div><strong>{t("你的文档，只在本机")}</strong><small>{t("无需登录 · 离线阅读")}</small></div></div><div className="version-line"><span>DeepPage</span><span>v0.1.0</span></div></div>
       </aside>
       <main className="home-main">
         <div className="home-content">
-          <div className="home-eyebrow"><span className="eyebrow-line" />YOUR SPACE TO READ</div>
-          <section className="welcome-heading"><div><h1>翻开一页，<span>专注此刻。</span></h1><p>让阅读回归简单，给思考多一点空间。</p></div><span className="home-status"><span className="status-dot" />本地工作空间</span></section>
           <section className="hero-card">
-            <div className="hero-copy"><span className="hero-tag"><BookOpen size={13} />轻阅读，深思考</span><h2>每一份文档，<br />都值得认真阅读。</h2><p>打开你的 PDF，在清晰、安静的空间里，<br className="desktop-break" />找回阅读的节奏。</p><button className="primary-button" onClick={() => void chooseFile()}><FolderOpen size={18} />打开 PDF 文件<kbd>Ctrl O</kbd></button><div className="hero-drop-hint"><Upload size={13} />也可以将 PDF 文件拖到这里</div></div>
-            <div className="hero-art" aria-hidden="true"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-page page-back" /><div className="art-page page-middle" /><div className="art-page page-front"><div className="art-page-top"><span>DEEP<span>PAGE</span></span><MoreHorizontal size={16} /></div><div className="art-heading">A little space.<br />A deeper thought.</div><div className="art-rule" /><div className="art-line long" /><div className="art-line" /><div className="art-line medium" /><div className="art-quote"><span>“</span>Good things happen<br />one page at a time.</div><div className="art-line long" /><div className="art-line medium" /><div className="art-page-bottom"><span>THE READING COLLECTION</span><span>01</span></div></div><div className="art-float"><Check size={14} />为专注而设计</div><div className="art-spark spark-one">✦</div><div className="art-spark spark-two">+</div></div>
+            <div className="hero-copy"><span className="hero-tag"><BookOpen size={13} />{t("轻阅读，深思考")}</span><h2>{t("每一份文档，")}<br />{t("都值得认真阅读。")}</h2><p>{t("打开你的 PDF，在清晰、安静的空间里，")}<br className="desktop-break" />{t("找回阅读的节奏。")}</p><button className="primary-button" onClick={() => void chooseFile()}><FolderOpen size={18} />{t("打开 PDF 文件")}<kbd>Ctrl O</kbd></button><div className="hero-drop-hint"><Upload size={13} />{t("也可以将 PDF 文件拖到这里")}</div></div>
+            <div className="hero-art" aria-hidden="true"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-page page-back" /><div className="art-page page-middle" /><div className="art-page page-front"><div className="art-page-top"><span>DEEP<span>PAGE</span></span><MoreHorizontal size={16} /></div><div className="art-heading">A little space.<br />A deeper thought.</div><div className="art-rule" /><div className="art-line long" /><div className="art-line" /><div className="art-line medium" /><div className="art-quote"><span>“</span>Good things happen<br />one page at a time.</div><div className="art-line long" /><div className="art-line medium" /><div className="art-page-bottom"><span>THE READING COLLECTION</span><span>01</span></div></div><div className="art-float"><Check size={14} />{t("为专注而设计")}</div><div className="art-spark spark-one">✦</div><div className="art-spark spark-two">+</div></div>
           </section>
-          <div className="feature-strip"><span><Search size={16} />快速查找文字</span><span><BookOpen size={16} />自动记住进度</span><span><Moon size={16} />舒适深色界面</span><span><HardDrive size={16} />文件留在本地</span></div>
-          <section id="recent-files" className="recents-section"><div className="section-heading"><h2>最近阅读 <span>{recents.length.toString().padStart(2, '0')}</span></h2><div className="recent-actions">{recents.length > 0 && <><label className="recent-search"><Search size={14} /><input aria-label="查找最近文档" placeholder="查找文档" value={recentQuery} onChange={event => setRecentQuery(event.target.value)} /></label><button className="icon-button" aria-label="清空阅读记录" title="清空阅读记录（不会删除文件）" onClick={() => setRecents([])}><Trash2 size={15} /></button></>}</div></div>
-            {recents.length ? <div className="recent-list"><div className="recent-table-head"><span>文档名称</span><span>阅读进度</span><span>上次打开</span><span /></div>{recents.filter(item => item.name.toLocaleLowerCase().includes(recentQuery.toLocaleLowerCase())).map(recent => <div className="recent-row" key={recent.id}><button className="recent-document" onClick={() => void openRecent(recent)}><span className="pdf-file-icon"><FileText size={22} /><small>PDF</small></span><span><strong>{recent.name}</strong><small>{fileSize(recent.size)}<span>·</span>{recent.pages} 页{recent.demo ? ' · 内置指南' : ''}</small></span></button><button className="recent-progress" onClick={() => void openRecent(recent)}><span>第 {recent.page} / {recent.pages} 页</span><i><i style={{ width: `${recent.page / recent.pages * 100}%` }} /></i></button><span className="recent-time">{new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(recent.opened)}</span><button className="icon-button" aria-label={`移除记录 ${recent.name}`} title="移除记录" onClick={() => setRecents(previous => previous.filter(item => item.id !== recent.id))}><X size={14} /></button></div>)}{!recents.filter(item => item.name.toLocaleLowerCase().includes(recentQuery.toLocaleLowerCase())).length && <p className="no-recents">没有匹配的文档</p>}</div> : <div className="empty-recents"><span className="empty-icon"><FilePlus2 size={27} strokeWidth={1.4} /></span><div><h3>你的下一段阅读，从这里开始</h3><p>打开第一份 PDF，它会出现在这里。</p></div><button className="text-button" onClick={() => void openDocument({ demo: true })}>先看看阅读指南<ArrowRight size={15} /></button></div>}
+          <section id="recent-files" className="recents-section"><div className="section-heading"><h2>{t("最近阅读")}<span>{recents.length.toString().padStart(2, '0')}</span></h2><div className="recent-actions">{recents.length > 0 && <><label className="recent-search"><Search size={14} /><input aria-label={t("查找最近文档")} placeholder={t("查找文档")} value={recentQuery} onChange={event => setRecentQuery(event.target.value)} /></label><button className="icon-button" aria-label={t("清空阅读记录")} title={t("清空阅读记录（不会删除文件）")} onClick={() => setRecents([])}><Trash2 size={15} /></button></>}</div></div>
+            {recents.length ? <div className="recent-list">
+              <div className="recent-table-head"><span>{t("文档名称")}</span><span>{t("阅读进度")}</span><span>{t("上次打开")}</span><span /></div>
+              {recents.filter(item => item.name.toLocaleLowerCase().includes(recentQuery.toLocaleLowerCase())).map(recent => <div className="recent-row" key={recent.id}>
+                <button className="recent-document" onClick={() => void openRecent(recent)}>
+                  <span className="pdf-file-icon"><FileText size={22} /><small>PDF</small></span>
+                  <span><strong>{recent.name}</strong><small>{fileSize(recent.size)}<span>·</span>{recent.pages} {t("页")}{recent.demo ? t(" · 内置指南") : ''}</small></span>
+                </button>
+                <button className="recent-progress" onClick={() => void openRecent(recent)}><span>{t('第 {page} / {total} 页', { page: recent.page, total: recent.pages })}</span><i><i style={{ width: `${recent.page / recent.pages * 100}%` }} /></i></button>
+                <span className="recent-time">{new Intl.DateTimeFormat(settings.language, { month: 'short', day: 'numeric' }).format(recent.opened)}</span>
+                <button className="icon-button" aria-label={`${t("移除记录")} ${recent.name}`} title={t("移除记录")} onClick={() => setRecents(previous => previous.filter(item => item.id !== recent.id))}><X size={14} /></button>
+              </div>)}
+              {!recents.filter(item => item.name.toLocaleLowerCase().includes(recentQuery.toLocaleLowerCase())).length && <p className="no-recents">{t("没有匹配的文档")}</p>}
+            </div> : <div className="empty-recents"><span className="empty-icon"><FilePlus2 size={27} strokeWidth={1.4} /></span><div><h3>{t("你的下一段阅读，从这里开始")}</h3><p>{t("打开第一份 PDF，它会出现在这里。")}</p></div><button className="text-button" onClick={() => void openDocument({ demo: true })}>{t("先看看阅读指南")}<ArrowRight size={15} /></button></div>}
           </section>
-          <footer className="home-footer"><span>少一点打扰，多一点沉浸。</span><span>MADE FOR THE WAY YOU READ</span></footer>
+          <footer className="home-footer"><span>{t("少一点打扰，多一点沉浸。")}</span><span>MADE FOR THE WAY YOU READ</span></footer>
         </div>
       </main>
     </div>}
 
-    {error && <div className="toast" role="alert"><FileText size={19} /><span>{error}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setError('')}><X size={16} /></button></div>}
-    {loading && !passwordPrompt && <div className="loading-indicator" role="status"><LoaderCircle size={17} className="spin" /><span>正在打开 {loading}</span></div>}
-    {dragging && <div className="drop-overlay"><div><ArrowDownToLine size={46} /><h2>松开，开始阅读</h2><p>支持 PDF 文件，可同时打开多份文档</p></div></div>}
-    {passwordPrompt && <div className="modal-backdrop"><form className="modal password-modal" onSubmit={event => { event.preventDefault(); passwordPrompt.submit(password); setPasswordPrompt(null); setPassword(''); }}><LockKeyhole size={30} className="modal-icon" /><h2>这份文档需要密码</h2><p>{passwordPrompt.reason === 2 ? '密码不正确，请重新输入。' : '输入文档的打开密码，继续阅读。'}</p><input autoFocus aria-label="文档密码" type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="输入密码" /><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setPasswordPrompt(null); setLoading(''); void loadTask.current?.destroy().catch(() => {}); }}>取消</button><button className="primary-button" type="submit">解锁文档<ArrowRight size={15} /></button></div></form></div>}
-    {help && <div className="modal-backdrop" onClick={() => setHelp(false)}><section className="modal help-modal" role="dialog" aria-modal="true" aria-label="帮助与快捷键" onClick={event => event.stopPropagation()}><button className="icon-button modal-close" aria-label="关闭帮助" onClick={() => setHelp(false)}><X size={18} /></button><Brand /><p className="help-subtitle">一个安静、轻巧的本地 PDF 阅读空间。</p><h3>让操作更顺手</h3><div className="shortcut-list">{[['打开 PDF', 'Ctrl', 'O'], ['搜索文档', 'Ctrl', 'F'], ['关闭当前文档', 'Ctrl', 'W'], ['放大 / 缩小', 'Ctrl', '+ / −'], ['适合宽度', 'Ctrl', '0'], ['上一页 / 下一页', '←', '→'], ['第一页 / 最后一页', 'Home', 'End']].map(([label, ...keys]) => <div key={label}><span>{label}</span><span>{keys.map(key => <kbd key={key}>{key}</kbd>)}</span></div>)}</div><div className="help-note"><ShieldCheck size={17} /><p>文档在本机解析，不上传到服务器。扫描件可以阅读，文字搜索需要文档本身包含文字。</p></div><div className="help-version">DeepPage 0.1.0 · Tauri + PDF.js</div></section></div>}
+    {showSettings && <SettingsDialog settings={settings} onSave={setSettings} onClose={() => setShowSettings(false)} theme={theme} onTheme={setTheme} onHelp={() => { setShowSettings(false); setHelp(true); }} />}
+    {error && <div className="toast" role="alert"><FileText size={19} /><span>{error}</span><button className="icon-button" aria-label={t("关闭提示")} onClick={() => setError('')}><X size={16} /></button></div>}
+    {loading && !passwordPrompt && <div className="loading-indicator" role="status"><LoaderCircle size={17} className="spin" /><span>{t("正在打开")}{loading}</span></div>}
+    {dragging && <div className="drop-overlay"><div><ArrowDownToLine size={46} /><h2>{t("松开，开始阅读")}</h2><p>{t("支持 PDF 文件，可同时打开多份文档")}</p></div></div>}
+    {passwordPrompt && <div className="modal-backdrop"><form className="modal password-modal" onSubmit={event => { event.preventDefault(); passwordPrompt.submit(password); setPasswordPrompt(null); setPassword(''); }}><LockKeyhole size={30} className="modal-icon" /><h2>{t("这份文档需要密码")}</h2><p>{passwordPrompt.reason === 2 ? t("密码不正确，请重新输入。") : t("输入文档的打开密码，继续阅读。")}</p><input autoFocus aria-label={t("文档密码")} type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder={t("输入密码")} /><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setPasswordPrompt(null); setLoading(''); void loadTask.current?.destroy().catch(() => {}); }}>{t("取消")}</button><button className="primary-button" type="submit">{t("解锁文档")}<ArrowRight size={15} /></button></div></form></div>}
+    {help && <div className="modal-backdrop" onClick={() => setHelp(false)}><section className="modal help-modal" role="dialog" aria-modal="true" aria-label={t("帮助与快捷键")} onClick={event => event.stopPropagation()}><button className="icon-button modal-close" aria-label={t("关闭帮助")} onClick={() => setHelp(false)}><X size={18} /></button><Brand /><p className="help-subtitle">{t("一个安静、轻巧的本地 PDF 阅读空间。")}</p><h3>{t("让操作更顺手")}</h3><div className="shortcut-list">{[[t("打开 PDF"), 'Ctrl', 'O'], [t("搜索文档"), 'Ctrl', 'F'], [t("关闭当前文档"), 'Ctrl', 'W'], [t("放大 / 缩小"), 'Ctrl', '+ / −'], [t("适合宽度"), 'Ctrl', '0'], [t("上一页 / 下一页"), '←', '→'], [t("第一页 / 最后一页"), 'Home', 'End']].map(([label, ...keys]) => <div key={label}><span>{label}</span><span>{keys.map(key => <kbd key={key}>{key}</kbd>)}</span></div>)}</div><div className="help-note"><ShieldCheck size={17} /><p>{t("文档在本机解析，不上传到服务器。扫描件可以阅读，文字搜索需要文档本身包含文字。")}</p></div><div className="help-version">DeepPage 0.1.0 · Tauri + PDF.js</div></section></div>}
   </div>;
 }

@@ -8,9 +8,14 @@ fn pdf_paths(args: impl Iterator<Item = String>) -> Vec<String> {
 }
 
 #[tauri::command]
-async fn choose_pdf() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new().set_title("打开 PDF 文档").add_filter("PDF 文档", &["pdf"]).pick_file()
+async fn choose_pdf(language: Option<String>) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (title, filter) = match language.as_deref() {
+            Some("zh-CN") => ("打开 PDF 文档", "PDF 文档"),
+            Some("zh-TW") => ("開啟 PDF 文件", "PDF 文件"),
+            _ => ("Open PDF document", "PDF document"),
+        };
+        rfd::FileDialog::new().set_title(title).add_filter(filter, &["pdf"]).pick_file()
             .map(|path| path.to_string_lossy().into_owned())
     }).await.map_err(|err| err.to_string())
 }

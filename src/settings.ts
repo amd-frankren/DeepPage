@@ -3,24 +3,32 @@ import { readStorage, writeStorage } from './storage';
 export type Engine = 'machine' | 'ai';
 export interface Settings {
   engine: Engine;
+  language: 'en' | 'zh-CN' | 'zh-TW';
   ai: { baseUrl: string; apiKey: string; model: string };
 }
 
 const KEY = 'deeppage.settings';
-const defaults: Settings = { engine: 'machine', ai: { baseUrl: '', apiKey: '', model: '' } };
+const defaults: Settings = { engine: 'ai', language: 'en', ai: { baseUrl: 'https://llm-api.amd.com', apiKey: '', model: 'gpt-6.1-sol' } };
 
 export function loadSettings(): Settings {
-  const saved = readStorage<Partial<Settings>>(KEY, {});
+  const raw = readStorage<unknown>(KEY, {});
+  const saved = raw && typeof raw === 'object' ? raw as Partial<Settings> : {};
+  const ai = saved.ai && typeof saved.ai === 'object' ? saved.ai : defaults.ai;
   return {
-    engine: saved.engine === 'ai' ? 'ai' : 'machine',
-    ai: { ...defaults.ai, ...(saved.ai || {}) },
+    engine: saved.engine === 'machine' ? 'machine' : 'ai',
+    language: saved.language === 'zh-CN' || saved.language === 'zh-TW' ? saved.language : 'en',
+    ai: {
+      baseUrl: typeof ai.baseUrl === 'string' ? ai.baseUrl : defaults.ai.baseUrl,
+      apiKey: typeof ai.apiKey === 'string' ? ai.apiKey : defaults.ai.apiKey,
+      model: typeof ai.model === 'string' ? ai.model : defaults.ai.model,
+    },
   };
 }
 
 export function saveSettings(settings: Settings) { writeStorage(KEY, settings); }
 
 export function aiConfigured(settings: Settings) {
-  return !!(settings.ai.baseUrl.trim() && settings.ai.model.trim());
+  return !!(settings.ai.baseUrl.trim() && settings.ai.model.trim() && settings.ai.apiKey.trim());
 }
 
 const cjk = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u3040-\u30ff\uac00-\ud7af]/g;

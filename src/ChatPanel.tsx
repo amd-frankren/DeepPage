@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { LoaderCircle, Send, Settings as SettingsIcon, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { chatStream, type ChatMessage } from './llm';
@@ -46,7 +47,7 @@ function Message({ turn, onJump }: { turn: Turn; onJump: (page: number) => void 
     {turn.quote && <div className="chat-quote">{turn.quote}</div>}
     <div className="chat-text">{parts.map((part, index) => {
       const match = /第(\d+)页/.exec(part);
-      return match && /^[【[]/.test(part) ? <button key={index} className="cite" onClick={() => onJump(Number(match[1]))}>第 {match[1]} 页</button> : <Fragment key={index}>{part}</Fragment>;
+      return match && /^[【[]/.test(part) ? <button key={index} className="cite" onClick={() => onJump(Number(match[1]))}>{t('第 {page} 页', { page: match[1] })}</button> : <Fragment key={index}>{part}</Fragment>;
     })}</div>
   </div>;
 }
@@ -86,57 +87,56 @@ export function ChatPanel({ pdf, docName, page, quote, onClearQuote, settings, o
     const selected = quote;
     const history = turns.filter(turn => !turn.error).slice(-8);
     setTurns([...turns, { role: 'user', content: question, quote: selected || undefined }, { role: 'assistant', content: '' }]);
-    setDraft(''); setBusy(true); setLastUsage(''); setStatus('正在读取文档…');
+    setDraft(''); setBusy(true); setLastUsage(''); setStatus(t("正在读取文档…"));
     try {
       const texts = await allPagesText(pdf, undefined, abort.signal);
       const context = pickContext(texts, page, selected ? `${question} ${selected}` : question);
-      const system = `你是 DeepPage 阅读器里的文档助手，正在帮助用户阅读文档《${docName}》。请基于下面提供的文档内容回答，默认使用中文。引用依据时用【第N页】标注页码。若文档内容不足以回答，请明确说明，不要编造。${context.partial ? '\n注意：文档较长，只提供了与问题最相关的部分页面。' : ''}\n\n=== 文档内容 ===\n${context.text || '（文档没有可提取的文字，可能是扫描件）'}`;
+      const system = `你是 DeepPage 阅读器里的文档助手，正在帮助用户阅读文档《${docName}》。请基于下面提供的文档内容回答，默认使用中文。引用依据时用【第N页】标注页码。若文档内容不足以回答，请明确说明，不要编造。${context.partial ? t("\n注意：文档较长，只提供了与问题最相关的部分页面。") : ''}\n\n=== 文档内容 ===\n${context.text || t("（文档没有可提取的文字，可能是扫描件）")}`;
       const user = selected ? `我在第 ${page} 页附近选中了这段内容：\n"""\n${selected}\n"""\n\n${question}` : `（我当前正在阅读第 ${page} 页）\n${question}`;
       const messages: ChatMessage[] = [{ role: 'system', content: system }, ...history.map(turn => ({ role: turn.role, content: turn.content })), { role: 'user', content: user }];
       const sent = messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
-      setStatus('AI 正在思考…');
+      setStatus(t("AI 正在思考…"));
       let answer = '';
       const { usage } = await chatStream(settings.ai, messages, delta => {
         answer += delta; setStatus('');
         setTurns(prev => { const next = prev.slice(); next[next.length - 1] = { role: 'assistant', content: answer }; return next; });
       }, abort.signal);
-      if (!answer) setTurns(prev => { const next = prev.slice(); next[next.length - 1] = { role: 'assistant', content: '（AI 没有返回内容）', error: true }; return next; });
-      setLastUsage(usage ? `本次用量 ${formatTokens(usage.prompt + usage.completion)} tokens` : `本次约 ${formatTokens(sent + estimateTokens(answer))} tokens（估算）`);
+      if (!answer) setTurns(prev => { const next = prev.slice(); next[next.length - 1] = { role: 'assistant', content: t("（AI 没有返回内容）"), error: true }; return next; });
+      setLastUsage(usage ? t('本次用量 {count} tokens', { count: formatTokens(usage.prompt + usage.completion) }) : t('本次约 {count} tokens（估算）', { count: formatTokens(sent + estimateTokens(answer)) }));
       if (selected) onClearQuote();
     } catch (error) {
       if (abort.signal.aborted) {
         setTurns(prev => prev[prev.length - 1]?.content ? prev : prev.slice(0, -1));
       } else {
-        const message = error instanceof Error ? error.message : '请求失败';
+        const message = error instanceof Error ? error.message : t("请求失败");
         setTurns(prev => { const next = prev.slice(); next[next.length - 1] = { role: 'assistant', content: message, error: true }; return next; });
       }
     } finally { setBusy(false); setStatus(''); controller.current = null; }
   }
 
-  const suggestions = quote ? ['解释这段内容', '用通俗的话总结', '翻译并解释关键术语'] : ['总结这份文档', '列出关键要点', '这一页在讲什么？'];
+  const suggestions = quote ? [t("解释这段内容"), t("用通俗的话总结"), t("翻译并解释关键术语")] : [t("总结这份文档"), t("列出关键要点"), t("这一页在讲什么？")];
 
   return <div className="tool-body">
-    <div className="tool-section-head"><Sparkles size={15} />AI 对话
-      <div className="head-actions">
-        <button className="icon-button" title="清空对话" aria-label="清空对话" disabled={!turns.length || busy} onClick={() => setTurns([])}><Trash2 size={14} /></button>
-        <button className="icon-button" title="翻译与 AI 设置" aria-label="翻译与 AI 设置" onClick={onSettings}><SettingsIcon size={14} /></button>
+    <div className="tool-section-head"><Sparkles size={15} />{t("AI 对话")}<div className="head-actions">
+        <button className="icon-button" title={t("清空对话")} aria-label={t("清空对话")} disabled={!turns.length || busy} onClick={() => setTurns([])}><Trash2 size={14} /></button>
+        <button className="icon-button" title={t("翻译与 AI 设置")} aria-label={t("翻译与 AI 设置")} onClick={onSettings}><SettingsIcon size={14} /></button>
       </div></div>
     <div className="chat-list" ref={list}>
-      {!ready && <div className="chat-empty"><Sparkles size={28} /><p>先配置 AI 网关</p><small>填写 OpenAI 兼容接口地址、API Key 和模型后，就可以让 AI 分析这份文档。</small><button className="primary-button small" onClick={onSettings}>打开设置</button></div>}
-      {ready && !turns.length && <div className="chat-empty"><Sparkles size={28} /><p>向 AI 提问</p><small>AI 会阅读文档内容来回答。选中文字后右键可直接引用提问。</small></div>}
+      {!ready && <div className="chat-empty"><Sparkles size={28} /><p>{t("先配置 AI 网关")}</p><small>{t("填写 OpenAI 兼容接口地址、API Key 和模型后，就可以让 AI 分析这份文档。")}</small><button className="primary-button small" onClick={onSettings}>{t("打开设置")}</button></div>}
+      {ready && !turns.length && <div className="chat-empty"><Sparkles size={28} /><p>{t("向 AI 提问")}</p><small>{t("AI 会阅读文档内容来回答。选中文字后右键可直接引用提问。")}</small></div>}
       {turns.map((turn, index) => <Message key={index} turn={turn} onJump={onJump} />)}
       {status && <div className="tpage-status"><LoaderCircle className="spin" size={14} /> {status}</div>}
     </div>
     <div className="chat-input-area">
-      {quote && <div className="chat-quote composing"><span>引用：{quote}</span><button className="icon-button" aria-label="移除引用" onClick={onClearQuote}><X size={13} /></button></div>}
+      {quote && <div className="chat-quote composing"><span>{t("引用：")}{quote}</span><button className="icon-button" aria-label={t("移除引用")} onClick={onClearQuote}><X size={13} /></button></div>}
       {!busy && !draft && ready && <div className="suggestions">{suggestions.map(item => <button key={item} onClick={() => void send(item)}>{item}</button>)}</div>}
       <div className="chat-input">
-        <textarea rows={2} value={draft} placeholder={quote ? '针对引用内容提问…' : '询问关于这份文档的任何问题…'} onChange={event => setDraft(event.target.value)}
+        <textarea rows={2} value={draft} placeholder={quote ? t("针对引用内容提问…") : t("询问关于这份文档的任何问题…")} onChange={event => setDraft(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }} />
-        {busy ? <button className="icon-button send" aria-label="停止" title="停止生成" onClick={() => controller.current?.abort()}><Square size={15} /></button>
-          : <button className="icon-button send" aria-label="发送" title="发送 (Enter)" disabled={!draft.trim()} onClick={() => void send(draft)}><Send size={15} /></button>}
+        {busy ? <button className="icon-button send" aria-label={t("停止")} title={t("停止生成")} onClick={() => controller.current?.abort()}><Square size={15} /></button>
+          : <button className="icon-button send" aria-label={t("发送")} title={t("发送 (Enter)")} disabled={!draft.trim()} onClick={() => void send(draft)}><Send size={15} /></button>}
       </div>
-      <small className="token-note">{lastUsage || (contextTokens !== null ? `每次提问约附带 ${formatTokens(contextTokens)} tokens 的文档内容` : '')}</small>
+      <small className="token-note">{lastUsage || (contextTokens !== null ? t('每次提问约附带 {count} tokens 的文档内容', { count: formatTokens(contextTokens) }) : '')}</small>
     </div>
   </div>;
 }

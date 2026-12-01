@@ -1,5 +1,6 @@
 import { chatComplete, type Usage } from './llm';
 import type { Engine, Settings } from './settings';
+import { t } from './i18n';
 
 const hasCjkOnly = (text: string) => !/[A-Za-z\u00c0-\u024f\u0400-\u04ff]/.test(text);
 
@@ -58,7 +59,7 @@ export async function machineTranslate(text: string, signal?: AbortSignal): Prom
         out.push(translated.join(''));
       } catch {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        throw new Error('机器翻译服务暂时无法访问，请检查网络，或改用 AI 翻译');
+        throw new Error(t('机器翻译服务暂时无法访问，请检查网络，或改用 AI 翻译'));
       }
     }
   }
@@ -77,3 +78,24 @@ export async function translateText(engine: Engine, text: string, settings: Sett
 }
 
 export const translationPromptTokens = Math.ceil(systemPrompt.length * 1.3);
+
+export async function translateParagraphs(engine: Engine, sources: string[], settings: Settings, signal: AbortSignal) {
+  if (!sources.length) return { texts: [] as string[], usage: undefined };
+  if (engine === 'machine') {
+    const texts: string[] = [];
+    for (const source of sources) texts.push(await machineTranslate(source, signal));
+    return { texts, usage: undefined };
+  }
+  const result = await chatComplete(settings.ai, [
+    { role: 'system', content: systemPrompt + ' 用户提供 JSON 字符串数组。逐项翻译并仅返回同样长度和顺序的 JSON 字符串数组，不要合并或删除项目。' },
+    { role: 'user', content: JSON.stringify(sources) },
+  ], signal);
+  const content = result.text.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+  let texts: unknown;
+  try { texts = JSON.parse(content); }
+  catch { throw new Error(t('AI 翻译未返回有效的 JSON，请重试')); }
+  if (!Array.isArray(texts) || texts.length !== sources.length || !texts.every(text => typeof text === 'string' && text.trim())) {
+    throw new Error(t('AI 翻译段落数量不匹配，请重试'));
+  }
+  return { texts: texts as string[], usage: result.usage };
+}

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('deeppage.settings', JSON.stringify({ language: 'zh-CN', engine: 'machine' })));
+});
 
 async function mockTranslate(page: Page) {
   await page.route('**/translate.googleapis.com/**', async route => {
@@ -15,7 +18,7 @@ async function mockGateway(page: Page) {
     const body = route.request().postDataJSON();
     const wantsStream = body.stream;
     const isTranslate = String(body.messages[0].content).includes('文档翻译');
-    const answer = isTranslate ? 'AI译文' : '这是 AI 的回答【第2页】';
+    const answer = isTranslate ? JSON.stringify(JSON.parse(body.messages[1].content).map(() => 'AI译文')) : '这是 AI 的回答【第2页】';
     if (!wantsStream) return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ choices: [{ message: { content: answer } }], usage: { prompt_tokens: 100, completion_tokens: 20 } }) });
     const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: answer } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 300, completion_tokens: 30 } })}\n\ndata: [DONE]\n\n`;
     await route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: sse });
@@ -68,10 +71,8 @@ test('document translation shows original and Chinese side by side', async ({ pa
   await mockTranslate(page);
   await openGuide(page);
   await page.getByRole('button', { name: '翻译全文', exact: true }).click();
-  await expect(page.getByText('Token 消耗')).toBeVisible();
-  await page.getByRole('button', { name: '开始翻译' }).click();
   await expect(page.locator('.translate-pane')).toBeVisible();
-  await expect(page.locator('.tpage').first().locator('p').first()).toContainText('机器译文');
+  await expect(page.locator('.tbox').first()).toContainText('机器译文');
   const original = await page.locator('.reader-scroll').boundingBox();
   const translated = await page.locator('.translate-pane').boundingBox();
   expect(translated!.x).toBeGreaterThanOrEqual(original!.x + original!.width - 1);
@@ -79,21 +80,19 @@ test('document translation shows original and Chinese side by side', async ({ pa
   await expect(page.locator('.translate-pane')).toHaveCount(0);
 });
 
-test('AI translation estimates tokens before starting and reports usage', async ({ page }) => {
+test('AI translation starts directly and reports usage', async ({ page }) => {
   await mockGateway(page);
-  await page.addInitScript(() => localStorage.setItem('deeppage.settings', JSON.stringify({ engine: 'ai', ai: { baseUrl: 'http://127.0.0.1:1420/v1', apiKey: 'k', model: 'm' } })));
+  await page.addInitScript(() => localStorage.setItem('deeppage.settings', JSON.stringify({ language: 'zh-CN', engine: 'ai', ai: { baseUrl: 'http://127.0.0.1:1420/v1', apiKey: 'k', model: 'm' } })));
   await openGuide(page);
   await page.getByRole('button', { name: '翻译全文', exact: true }).click();
-  await expect(page.getByText('预计合计')).toBeVisible();
-  await expect(page.locator('.estimate')).toContainText('tokens');
-  await page.getByRole('button', { name: '确认并开始翻译' }).click();
-  await expect(page.locator('.tpage').first().locator('p').first()).toContainText('AI译文');
-  await expect(page.locator('.pane-progress')).toContainText('已用');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.tbox').first()).toContainText('AI译文');
+  await expect(page.locator('.pane-progress')).toContainText('tokens');
 });
 
 test('AI chat answers with document context and quoted selection', async ({ page }) => {
   await mockGateway(page);
-  await page.addInitScript(() => localStorage.setItem('deeppage.settings', JSON.stringify({ engine: 'machine', ai: { baseUrl: 'http://127.0.0.1:1420/v1', apiKey: 'k', model: 'm' } })));
+  await page.addInitScript(() => localStorage.setItem('deeppage.settings', JSON.stringify({ language: 'zh-CN', engine: 'machine', ai: { baseUrl: 'http://127.0.0.1:1420/v1', apiKey: 'k', model: 'm' } })));
   let sent: { messages: { content: string }[] } | undefined;
   page.on('request', request => { if (request.url().endsWith('/chat/completions') && request.method() === 'POST') sent = request.postDataJSON(); });
   await openGuide(page);
@@ -114,5 +113,5 @@ test('AI chat asks for configuration when the gateway is missing', async ({ page
   await page.getByRole('button', { name: 'AI 对话', exact: true }).click();
   await expect(page.getByText('先配置 AI 网关')).toBeVisible();
   await page.getByRole('button', { name: '打开设置' }).click();
-  await expect(page.getByRole('dialog', { name: '翻译与 AI 设置' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
 });

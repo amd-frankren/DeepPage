@@ -1,28 +1,36 @@
 import type { Settings } from './settings';
+import { t } from './i18n';
 
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 export interface Usage { prompt: number; completion: number }
 
-function endpoint(baseUrl: string) {
+function endpoint(baseUrl: string, model: string) {
   const url = baseUrl.trim().replace(/\/+$/, '');
+  if (new URL(url).hostname === 'llm-api.amd.com' && !url.includes('/chat/completions')) {
+    return `${url}/openai/deployments/${encodeURIComponent(model.trim())}/chat/completions?api-version=2024-10-21`;
+  }
   return /\/chat\/completions$/.test(url) ? url : `${url}/chat/completions`;
 }
 
 async function request(ai: Settings['ai'], messages: ChatMessage[], stream: boolean, signal?: AbortSignal) {
   let response: Response;
   try {
-    response = await fetch(endpoint(ai.baseUrl), {
+    const url = endpoint(ai.baseUrl, ai.model);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (new URL(url).hostname === 'llm-api.amd.com') headers['Ocp-Apim-Subscription-Key'] = ai.apiKey.trim();
+    else if (ai.apiKey.trim()) headers.Authorization = `Bearer ${ai.apiKey.trim()}`;
+    response = await fetch(url, {
       method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json', ...(ai.apiKey.trim() ? { Authorization: `Bearer ${ai.apiKey.trim()}` } : {}) },
-      body: JSON.stringify({ model: ai.model.trim(), messages, stream, temperature: 0.2, ...(stream ? { stream_options: { include_usage: true } } : {}) }),
+      headers,
+      body: JSON.stringify({ model: ai.model.trim(), messages, stream, ...(/^gpt-(?:5|6)|^o[134]/.test(ai.model) ? { reasoning_effort: stream ? 'medium' : 'low' } : { temperature: 0.2 }), ...(stream ? { stream_options: { include_usage: true } } : {}) }),
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new Error('无法连接 AI 网关，请检查地址、网络或网关的跨域（CORS）设置');
+    throw new Error(t('无法连接 AI 网关，请检查地址、网络或网关的跨域（CORS）设置'));
   }
   if (!response.ok) {
     const detail = (await response.text().catch(() => '')).slice(0, 200);
-    throw new Error(`AI 网关返回 ${response.status}${detail ? `：${detail}` : ''}`);
+    throw new Error(`${t('AI 网关返回')} ${response.status}${detail ? `: ${detail}` : ''}`);
   }
   return response;
 }
@@ -39,7 +47,7 @@ export async function chatComplete(ai: Settings['ai'], messages: ChatMessage[], 
 
 export async function chatStream(ai: Settings['ai'], messages: ChatMessage[], onDelta: (text: string) => void, signal?: AbortSignal) {
   const response = await request(ai, messages, true, signal);
-  if (!response.body) throw new Error('AI 网关没有返回内容');
+  if (!response.body) throw new Error(t('AI 网关没有返回内容'));
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '', usage: Usage | undefined;
