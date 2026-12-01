@@ -1,0 +1,16 @@
+node_modules/
+.local-build.lock
+dist/
+src-tauri/target/
+src-tauri/gen/
+test-results/
+playwright-report/
+artifacts/
+*.local
+*.tsbuildinfo
+public/pdfjs/
+src-tauri/icons/android/
+src-tauri/icons/ios/
+src-tauri/icons/*.icns
+src-tauri/icons/Square*.png
+src-tauri/icons/StoreLogo.png
